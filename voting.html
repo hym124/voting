@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>실시간 투표 웹앱</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background-color: #f4f6f9;
+      color: #1f2937;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 520px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 32px 28px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+    }
+
+    .header {
+      margin-bottom: 24px;
+    }
+
+    .header h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .header p {
+      font-size: 0.92rem;
+      color: #6b7280;
+    }
+
+    /* 투표 버튼 영역 */
+    .vote-buttons {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+
+    .vote-btn {
+      padding: 14px 16px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1f2937;
+      background-color: #f9fafb;
+      border: 1.5px solid #e5e7eb;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .vote-btn:hover:not(:disabled) {
+      background-color: #eff6ff;
+      border-color: #3b82f6;
+      color: #1d4ed8;
+      transform: translateY(-1px);
+    }
+
+    .vote-btn:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .vote-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    /* 결과 차트 영역 */
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-top: 20px;
+      border-top: 1px solid #f3f4f6;
+    }
+
+    .results-header h2 {
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .total-badge {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #4b5563;
+      background: #f3f4f6;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .chart-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .chart-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chart-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.92rem;
+    }
+
+    .chart-option-name {
+      font-weight: 600;
+    }
+
+    .chart-stats {
+      color: #6b7280;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 16px;
+      background-color: #f3f4f6;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .status-msg {
+      margin-top: 18px;
+      font-size: 0.85rem;
+      text-align: center;
+      min-height: 20px;
+      color: #10b981;
+    }
+
+    .status-msg.error {
+      color: #ef4444;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>실시간 의견 투표</h1>
+      <p>원하는 항목을 클릭하면 득표 현황이 즉시 반영됩니다.</p>
+    </header>
+
+    <!-- 투표 버튼이 동적으로 렌더링되는 영역 -->
+    <section id="vote-buttons" class="vote-buttons"></section>
+
+    <!-- 실시간 막대그래프 영역 -->
+    <section>
+      <div class="results-header">
+        <h2>현재 득표 현황</h2>
+        <span id="total-votes" class="total-badge">총 0표</span>
+      </div>
+      <div id="chart-list" class="chart-list"></div>
+    </section>
+
+    <p id="status-msg" class="status-msg"></p>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getDatabase,
+      ref,
+      onValue,
+      runTransaction
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // 1. 본인의 Firebase 프로젝트 설정으로 교체하세요.
+    const firebaseConfig = {
+      apiKey: "AIzaSyCEA6Zlfk6Msz3D0pfTss-23dHqKKQvxs4",
+      authDomain: "myproject-6a695.firebaseapp.com",
+      databaseURL: "https://myproject-6a695-default-rtdb.asia-southeast1.firebasedatabase.app/",
+      projectId: "myproject-6a695",
+      storageBucket: "myproject-6a695.firebasestorage.app",
+      messagingSenderId: "620299691757",
+      appId: "1:620299691757:web:b05c574f8e33cb68c20ee4"
+    };
+
+    // 2. 투표 항목 정의 (필요에 따라 항목을 추가/수정 가능)
+    const OPTIONS = [
+      { id: "optionA", label: "A안", color: "#4f46e5" },
+      { id: "optionB", label: "B안", color: "#0ea5e9" },
+      { id: "optionC", label: "C안", color: "#10b981" }
+    ];
+
+    const voteButtonsEl = document.getElementById("vote-buttons");
+    const chartListEl = document.getElementById("chart-list");
+    const totalVotesEl = document.getElementById("total-votes");
+    const statusMsgEl = document.getElementById("status-msg");
+
+    function setStatus(message, isError = false) {
+      statusMsgEl.textContent = message;
+      statusMsgEl.className = isError ? "status-msg error" : "status-msg";
+    }
+
+    // 초기 UI 골격 생성 (버튼 및 차트 요소)
+    function initUI() {
+      OPTIONS.forEach((opt) => {
+        // 투표 버튼 생성
+        const btn = document.createElement("button");
+        btn.className = "vote-btn";
+        btn.textContent = opt.label;
+        btn.dataset.id = opt.id;
+        btn.addEventListener("click", () => handleVote(opt.id, opt.label));
+        voteButtonsEl.appendChild(btn);
+
+        // CSS 바 차트 행 생성
+        const item = document.createElement("div");
+        item.className = "chart-item";
+        item.innerHTML = `
+          <div class="chart-label-row">
+            <span class="chart-option-name">${opt.label}</span>
+            <span class="chart-stats" id="stats-${opt.id}">0표 (0.0%)</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="bar-${opt.id}" style="background-color: ${opt.color};"></div>
+          </div>
+        `;
+        chartListEl.appendChild(item);
+      });
+    }
+
+    initUI();
+
+    // Firebase 설정 미입력 확인
+    if (firebaseConfig.apiKey === "YOUR_API_KEY") {
+      setStatus("코드의 firebaseConfig에 본인 프로젝트 정보를 입력해 주세요.", true);
+      document.querySelectorAll(".vote-btn").forEach((b) => (b.disabled = true));
+    } else {
+      const app = initializeApp(firebaseConfig);
+      const db = getDatabase(app);
+      const votesRef = ref(db, "votes");
+
+      // 3. 실시간 리스너: DB 변경 시 백분율 계산 및 CSS 바 차트 업데이트
+      onValue(
+        votesRef,
+        (snapshot) => {
+          const data = snapshot.val() || {};
+          const total = OPTIONS.reduce((sum, opt) => sum + (Number(data[opt.id]) || 0), 0);
+
+          totalVotesEl.textContent = `총 ${total}표`;
+
+          OPTIONS.forEach((opt) => {
+            const count = Number(data[opt.id]) || 0;
+            const percent = total > 0 ? ((count / total) * 100).toFixed(1) : "0.0";
+
+            const statsEl = document.getElementById(`stats-${opt.id}`);
+            const barEl = document.getElementById(`bar-${opt.id}`);
+
+            statsEl.textContent = `${count}표 (${percent}%)`;
+            barEl.style.width = `${percent}%`;
+          });
+        },
+        (error) => {
+          console.error(error);
+          setStatus("데이터를 불러오는 중 오류가 발생했습니다.", true);
+        }
+      );
+
+      // 4. 투표 처리: 해당 항목 카운터 노드를 조회한 뒤 1 증가시켜 업데이트
+      window.handleVote = async function (optionId, optionLabel) {
+        const buttons = document.querySelectorAll(".vote-btn");
+        buttons.forEach((b) => (b.disabled = true));
+
+        try {
+          const itemRef = ref(db, `votes/${optionId}`);
+          await runTransaction(itemRef, (currentValue) => {
+            return (currentValue || 0) + 1;
+          });
+          setStatus(`'${optionLabel}'에 투표가 반영되었습니다.`);
+        } catch (error) {
+          console.error(error);
+          setStatus("투표 반영에 실패했습니다. DB 보안 규칙을 확인하세요.", true);
+        } finally {
+          buttons.forEach((b) => (b.disabled = false));
+        }
+      };
+    }
+  </script>
+</body>
+</html>
